@@ -17,6 +17,47 @@ namespace MusynxAutoPlayer
         public static bool Running { get; private set; }
         private static TcpListener listener;
 
+        // ---- 主线程命令队列：LIST/PLAY 需要调 Unity API（FindObjectOfType / 反射 / 协程），
+        //      只能在主线程执行。IPC 线程把它们入队，Plugin.Update 每帧 DrainQueue 消费。----
+        private sealed class Pending
+        {
+            public string Op;
+            public string Arg;      // PLAY 时是 RealName；LIST 时为空
+            public string Result;
+            public readonly System.Threading.ManualResetEvent Done = new System.Threading.ManualResetEvent(false);
+        }
+        private static readonly System.Collections.Generic.Queue<Pending> pendingQueue =
+            new System.Collections.Generic.Queue<Pending>();
+        private static readonly object queueLock = new object();
+
+        /// <summary>主线程每帧调用：消费待执行的 LIST/PLAY 命令。</summary>
+        public static void DrainQueue()
+        {
+            System.Collections.Generic.List<Pending> batch = null;
+            lock (queueLock)
+            {
+                if (pendingQueue.Count > 0)
+                {
+                    batch = new System.Collections.Generic.List<Pending>(pendingQueue);
+                    pendingQueue.Clear();
+                }
+            }
+            if (batch == null) return;
+            foreach (Pending p in batch)
+            {
+                p.Result = SongSelectBridge.HandleMainThread(p.Op, p.Arg);
+                p.Done.Set();
+            }
+        }
+
+        private static string EnqueueAndWait(string op, string arg)
+        {
+            Pending p = new Pending { Op = op, Arg = arg };
+            lock (queueLock) pendingQueue.Enqueue(p);
+            if (!p.Done.WaitOne(8000)) return "ERR timeout waiting main thread";
+            return p.Result;
+        }
+
         public static void Start(int port)
         {
             if (Running) return;
@@ -88,6 +129,7 @@ namespace MusynxAutoPlayer
                 case "STATUS":
                     return "OK enabled=" + B(Plugin.Enabled.Value)
                          + " upload=" + B(Plugin.UploadLeaderboard.Value)
+                         + " target=" + Plugin.TargetScore.Value
                          + " playing=" + B(AutoplayScheduler.Status == "playing")
                          + " status=" + AutoplayScheduler.Status
                          + " player=" + AutoplayScheduler.Bridge.PlayerTypeName
@@ -110,10 +152,24 @@ namespace MusynxAutoPlayer
                         Plugin.Log.LogInfo("UploadLeaderboard " + (flag ? "ON" : "OFF") + " (via launcher)");
                         return "OK upload=" + B(flag);
                     }
+                    if (key == "target" || key == "targetscore")
+                    {
+                        int t;
+                        if (!int.TryParse(val, out t)) return "ERR target must be integer";
+                        if (t < 0 || t > 12500) return "ERR target out of range 0..12500";
+                        Plugin.TargetScore.Value = t;
+                        Plugin.Log.LogInfo("TargetScore " + t + " (via launcher)");
+                        return "OK target=" + t;
+                    }
                     return "ERR unknown key " + key;
                 case "RESETSTATS":
                     AutoplayScheduler.ResetStats();
                     return "OK";
+                case "LIST":
+                    return EnqueueAndWait("LIST", "");
+                case "PLAY":
+                    if (parts.Length < 2) return "ERR usage: PLAY <songId>";
+                    return EnqueueAndWait("PLAY", parts[1]);
                 case "QUIT":
                     return "BYE";
                 default:

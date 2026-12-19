@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -90,6 +91,13 @@ namespace MusynxLauncher
             await SetAsync("SET upload=" + (cb.IsChecked == true ? "1" : "0"), "排行榜上传");
         }
 
+        private async void OnTargetChanged(object sender, NumericUpDownValueChangedEventArgs e)
+        {
+            if (syncing || e.NewValue == null) return;
+            int target = (int)Math.Round(e.NewValue.Value * 100m);   // 百分比 -> syncNumber(×100)
+            await SetAsync("SET target=" + target, "目标得分");
+        }
+
         /// <summary>发送设置命令；未连接时不抛异常（避免 async void 崩溃），改为提示。</summary>
         private async Task SetAsync(string cmd, string what)
         {
@@ -122,6 +130,108 @@ namespace MusynxLauncher
         }
 
         private void OnSaveDir(object sender, RoutedEventArgs e) => SaveSettings();
+
+        // ---------- 选歌 ----------
+
+        private readonly List<SongEntry> allSongs = new List<SongEntry>();
+        private readonly List<SongEntry> filteredSongs = new List<SongEntry>();
+        private bool playingLaunchBusy;
+
+        private void OnRefreshSongs(object sender, RoutedEventArgs e) => LoadSongsFromDisk();
+
+        /// <summary>离线读 SongScoreLog.txt 得到全部曲目（无需启动游戏）。</summary>
+        private void LoadSongsFromDisk()
+        {
+            allSongs.Clear();
+            string dir = GameDirBox.Text?.Trim();
+            if (string.IsNullOrEmpty(dir)) dir = @"E:\SteamLibrary\steamapps\common\MUSYNX";
+            string path = Path.Combine(dir, "MUSYNX_Data", "SongScoreLog.txt");
+            if (!File.Exists(path)) { ConnText.Text = "找不到曲目表：" + path; return; }
+            try
+            {
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    if (line.StartsWith("SongId") || line.Contains("songCount")) continue;
+                    string[] f = line.Split(',');
+                    if (f.Length < 2) continue;
+                    int songId;
+                    if (!int.TryParse(f[0], out songId)) continue;
+                    string realName = f[1];
+                    string name = Regex.Replace(realName, "(4T|6T)(easy|hard|in)$", "");
+                    int tail = songId % 100;
+                    string button = (tail >= 10) ? "6K" : "4K";
+                    string diff = tail % 10 == 1 ? "easy" : tail % 10 == 2 ? "hard" : tail % 10 == 3 ? "in" : "?";
+                    allSongs.Add(new SongEntry
+                    {
+                        SongId = songId,
+                        RealName = realName,
+                        DisplayName = name,
+                        HardMode = diff,
+                        Button = button
+                    });
+                }
+                ApplySongFilter();
+                ConnText.Text = $"已载入 {allSongs.Count} 首曲目。";
+            }
+            catch (Exception ex) { ConnText.Text = "读取曲目表失败：" + ex.Message; }
+        }
+
+        private void OnSearchChanged(object sender, TextChangedEventArgs e) => ApplySongFilter();
+
+        private void ApplySongFilter()
+        {
+            string q = SearchBox.Text?.Trim() ?? "";
+            filteredSongs.Clear();
+            SongListBox.Items.Clear();
+            foreach (SongEntry s in allSongs)
+            {
+                if (q.Length == 0 || s.DisplayName.Contains(q) || s.RealName.Contains(q))
+                {
+                    filteredSongs.Add(s);
+                    SongListBox.Items.Add($"{s.DisplayName}  [{s.Button} {s.HardMode.ToUpperInvariant()}]");
+                }
+            }
+        }
+
+        private async void OnPlaySong(object sender, RoutedEventArgs e)
+        {
+            int idx = SongListBox.SelectedIndex;
+            if (idx < 0 || idx >= filteredSongs.Count) { ConnText.Text = "请先在列表里选择一首歌。"; return; }
+            if (playingLaunchBusy) { ConnText.Text = "正在启动，请稍候…"; return; }
+            playingLaunchBusy = true;
+            try
+            {
+                int songId = filteredSongs[idx].SongId;
+                string display = filteredSongs[idx].DisplayName;
+
+                // 1. 启动游戏（已在运行则跳过）
+                if (!GameLauncher.IsRunning())
+                {
+                    SaveSettings();
+                    ConnText.Text = "正在启动游戏…";
+                    bool ok = await GameLauncher.LaunchAsync(GameDirBox.Text?.Trim(), SkipConfigCheck.IsChecked == true, SetStatus);
+                    if (!ok) { ConnText.Text = "启动失败，请检查游戏目录。"; return; }
+                }
+
+                // 2. 等插件连接
+                ConnText.Text = "等待插件连接…";
+                for (int i = 0; i < 60 && !ipc.Connected; i++)
+                {
+                    try { await ipc.ConnectAsync(); } catch { }
+                    if (!ipc.Connected) await Task.Delay(500);
+                }
+                if (!ipc.Connected) { ConnText.Text = "插件未连接（超时）。"; return; }
+
+                // 3. 一键播放（插件自动切选歌场景、跳转、开打）
+                string resp = await ipc.PlayBySongIdAsync(songId);
+                ConnText.Text = resp != null && resp.StartsWith("OK")
+                    ? $"已提交：{display}（游戏正在进入谱面，勿重复点击）"
+                    : "播放失败：" + (resp ?? "无响应");
+            }
+            catch (Exception ex) { ConnText.Text = "播放失败：" + ex.Message; }
+            finally { playingLaunchBusy = false; }
+        }
 
         private async void OnLaunch(object sender, RoutedEventArgs e)
         {
@@ -165,6 +275,9 @@ namespace MusynxLauncher
                 AutoPlaySwitch.IsChecked = en == "1";
             if (kv.TryGetValue("upload", out var up))
                 UploadCheck.IsChecked = up == "1";
+            // 输入框只在用户没有聚焦编辑时才同步，避免轮询覆盖正在输入/调值的输入
+            if (!TargetUpDown.IsFocused && kv.TryGetValue("target", out var tgt) && int.TryParse(tgt, out var tgtVal))
+                TargetUpDown.Value = tgtVal / 100.0m;
             syncing = false;
 
             string status = kv.TryGetValue("status", out var st) ? st : "?";

@@ -26,6 +26,7 @@ namespace MusynxAutoPlayer
         {
             public PropertyInfo PlayTicks;
             public PropertyInfo JudgeCompensate;
+            public MethodInfo JudgeCompensateSetter;
             public PropertyInfo PlayStatus;
             public FieldInfo NoteByTrack;
         }
@@ -68,6 +69,19 @@ namespace MusynxAutoPlayer
             return tracks != null && track >= 0 && track < tracks.Length ? tracks[track] : null;
         }
 
+        /// <summary>
+        /// 动态改写当前 SongPlayer 的 JudgeCompensate（private setter，反射调用）。
+        /// 判定式 knockDistance = PlayTicks + JudgeCompensate - InsertTime，因此设为
+        /// InsertTime + targetDistance - PlayTicks 即可让本帧按下的音符精确命中目标判定距离（0=EX 满分 / 60ms=EXACT 降分）。
+        /// </summary>
+        public void SetJudgeCompensate(long value)
+        {
+            if (Player == null) return;
+            Access a = GetAccess(Player.GetType());
+            if (a.JudgeCompensateSetter != null)
+                a.JudgeCompensateSetter.Invoke(Player, new object[] { value });
+        }
+
         /// <summary>从 NoteEntitySheath 取出强类型的 BMSLib.NoteEntity。</summary>
         public NoteEntity GetNoteEntity(object sheath)
         {
@@ -90,6 +104,7 @@ namespace MusynxAutoPlayer
                 a = new Access();
                 a.PlayTicks = t.GetProperty("PlayTicks", All);
                 a.JudgeCompensate = t.GetProperty("JudgeCompensate", All);
+                a.JudgeCompensateSetter = a.JudgeCompensate != null ? a.JudgeCompensate.GetSetMethod(true) : null;
                 a.PlayStatus = t.GetProperty("playStatus", All);
                 a.NoteByTrack = t.GetField("noteByTrack", All);
                 AccessCache[t] = a;

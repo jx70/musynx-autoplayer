@@ -16,7 +16,8 @@ namespace MusynxAutoPlayer
     /// <summary>
     /// 纯逻辑调度核心：不依赖任何游戏类型，可独立测试。
     /// 每帧 Tick 一次；输出 Down[track]（本帧按下边沿）与 Stay[track]（本帧保持按住）。
-    /// 判定条件：now >= InsertTime - judgeCompensate - earlyTicks（游戏在 AddButton 里用 PlayTicks + JudgeCompensate 判定）。
+    /// 判定时刻的精确对齐不在这里做：这里只决定「哪一帧按」，实际 knockDistance 由
+    /// InputPatches 在 AddButton 前动态改写 JudgeCompensate 来精确控制（见 TargetInsertTime/TargetDistance）。
     /// </summary>
     public sealed class SchedulerCore
     {
@@ -30,8 +31,16 @@ namespace MusynxAutoPlayer
         /// <summary>按下后超过这个时间仍未被敲掉则重按（游戏音符对象未生成时 Knock 会失败）。</summary>
         public const long RetryTicks = 500000L;
 
+        private double lowerAccum;   // 目标得分降分的浮点累加器（保证均匀且总数精确）
+        private readonly int[] lowerState = new int[MaxTracks];   // 当前音符的降分决策：0=未决 1=不降 2=降
+
         public readonly bool[] Down = new bool[MaxTracks];
         public readonly bool[] Stay = new bool[MaxTracks];
+
+        /// <summary>本帧按下音符的目标判定距离（knockDistance，ticks）：0=EX 满分，lowerDelayTicks=EXACT 降分。</summary>
+        public readonly long[] TargetDistance = new long[MaxTracks];
+        /// <summary>本帧按下音符的 InsertTime。InputPatches 用 JC = InsertTime + TargetDistance - PlayTicks 精确判定。</summary>
+        public readonly long[] TargetInsertTime = new long[MaxTracks];
 
         // 统计（自上次 ResetStats 起）
         public int Hits;
@@ -42,10 +51,15 @@ namespace MusynxAutoPlayer
         public int Other;
 
         /// <param name="active">false 时不输出任何按键并复位进度（暂停/未在游玩/开关关闭）。</param>
-        public void Tick(long now, long judgeCompensate, long earlyTicks,
-                         Func<int, int, NoteView> noteAt, Func<int, int> countOf, bool active)
+        /// <param name="lowerStep">目标得分模式：每个单点音符被降分的概率（= 需降分单点数 / 单点总数）；0 表示全 EX（不降分）。</param>
+        /// <param name="lowerDelayTicks">降分音符的目标判定距离（tick）。600000=60ms 落在 EXACT 档（45~90ms），只损失 exAccuracy、不损失 baseAccuracy。</param>
+        public void Tick(long now,
+                         Func<int, int, NoteView> noteAt, Func<int, int> countOf, bool active,
+                         double lowerStep = 0, long lowerDelayTicks = 600000L)
         {
             Array.Clear(Down, 0, MaxTracks);
+            Array.Clear(TargetDistance, 0, MaxTracks);
+            Array.Clear(TargetInsertTime, 0, MaxTracks);
             if (!active)
             {
                 Release();
@@ -80,6 +94,7 @@ namespace MusynxAutoPlayer
                     Count(n.Grade);
                     nextIdx[t]++;
                     pressedAt[t] = 0;
+                    lowerState[t] = 0;
                 }
                 if (nextIdx[t] >= count) continue;
 
@@ -90,16 +105,41 @@ namespace MusynxAutoPlayer
                     continue;
                 }
 
+                // 目标得分：仅单点音符参与降分；长按保持 EX（长按与子段的判定/连击复杂，不打偏）。
+                // 降分决策在音符首次到达 InsertTime 时做出并固定（否则等待期间每帧累加会重复降分）。
+                bool isLong = cur.IsLong;
+                if (!isLong && lowerState[t] == 0 && now >= cur.InsertTime)
+                {
+                    lowerState[t] = TakeLower(lowerStep) ? 2 : 1;
+                }
+                bool isLower = lowerState[t] == 2;
+                long distance = isLower ? lowerDelayTicks : 0L;
+                long fireAt = cur.InsertTime + distance;
+
                 bool awaiting = pressedAt[t] != 0 && now - pressedAt[t] <= RetryTicks;
-                if (!awaiting && now >= cur.InsertTime - judgeCompensate - earlyTicks)
+                if (!awaiting && now >= fireAt)
                 {
                     Down[t] = true;
                     Stay[t] = true;
                     Hits++;
-                    heldUntil[t] = cur.IsLong ? cur.EndTime + HoldTailTicks : 0L;
+                    heldUntil[t] = isLong ? cur.EndTime + HoldTailTicks : 0L;
                     pressedAt[t] = now;
+                    TargetDistance[t] = distance;
+                    TargetInsertTime[t] = cur.InsertTime;
                 }
             }
+        }
+
+        private bool TakeLower(double lowerStep)
+        {
+            if (lowerStep <= 0) return false;
+            lowerAccum += lowerStep;
+            if (lowerAccum >= 1.0)
+            {
+                lowerAccum -= 1.0;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>复位进度与按键状态。统计不清零。</summary>
@@ -110,6 +150,10 @@ namespace MusynxAutoPlayer
             Array.Clear(heldUntil, 0, MaxTracks);
             Array.Clear(pressedAt, 0, MaxTracks);
             Array.Clear(nextIdx, 0, MaxTracks);
+            Array.Clear(TargetDistance, 0, MaxTracks);
+            Array.Clear(TargetInsertTime, 0, MaxTracks);
+            Array.Clear(lowerState, 0, MaxTracks);
+            lowerAccum = 0;
         }
 
         public void ResetStats()

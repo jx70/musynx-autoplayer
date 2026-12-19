@@ -32,6 +32,14 @@
           <TextBlock Text="允许上传排行榜（关闭则自动打出的成绩不上传）" TextWrapping="Wrap" />
         </CheckBox>
 
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="目标得分 (%)" VerticalAlignment="Center" />
+          <NumericUpDown x:Name="TargetUpDown" Minimum="0" Maximum="125" Increment="0.5"
+                         FormatString="0.00" ValueChanged="OnTargetChanged" Width="150" />
+          <TextBlock Foreground="#666" VerticalAlignment="Center"
+                     Text="0=不限（全 EX）；输入目标 Sync Rate，插件把部分单点打成 EXACT 精确控分、保持 FC。" TextWrapping="Wrap" />
+        </StackPanel>
+
         <Border Height="1" Background="#DDD" Margin="0,2" />
 
         <TextBlock Text="游戏目录" FontWeight="SemiBold" />
@@ -48,6 +56,16 @@
         </CheckBox>
         <TextBlock Foreground="#666" TextWrapping="Wrap"
                    Text="先经 Steam 启动；若长时间没有启动，自动改为直接运行游戏程序。" />
+
+        <Border Height="1" Background="#DDD" Margin="0,2" />
+
+        <TextBlock Text="曲目" FontWeight="SemiBold" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBox x:Name="SearchBox" Watermark="搜索歌名…" Width="200" TextChanged="OnSearchChanged" />
+          <Button Content="载入曲目表" Click="OnRefreshSongs" />
+          <Button Content="开始打所选" Click="OnPlaySong" />
+        </StackPanel>
+        <ListBox x:Name="SongListBox" Height="150" />
 
         <Border Height="1" Background="#DDD" Margin="0,2" />
 

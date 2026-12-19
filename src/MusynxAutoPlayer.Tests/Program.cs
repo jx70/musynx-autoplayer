@@ -45,8 +45,8 @@ static class Program
     static int Main()
     {
         Test1_SingleTap();
-        Test2_JudgeCompensate();
-        Test3_Early();
+        Test2_TargetDistance();
+        Test3_TargetDistanceLower();
         Test4_LongNote();
         Test5_TwoTracks();
         Test6_ReleaseAndResume();
@@ -55,6 +55,8 @@ static class Program
         Test9_DenseSameTrack();
         Test10_RetryWhenNotKnocked();
         Test11_StatsComplete();
+        Test12_TargetLower();
+        Test13_TargetSkipsLong();
         Console.WriteLine(failed == 0 ? "ALL PASS" : failed + " FAILED");
         return failed;
     }
@@ -63,47 +65,48 @@ static class Program
     {
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(3, 1000 * MS);
-        c.Tick(1000 * MS - 1, 0, 0, ch.At, ch.Count, true); ch.ApplyKnock(c);
+        c.Tick(1000 * MS - 1, ch.At, ch.Count, true); ch.ApplyKnock(c);
         Assert(!c.Down[3] && !c.Stay[3], "T1 时刻未到不按");
-        c.Tick(1000 * MS, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS, ch.At, ch.Count, true);
         Assert(c.Down[3] && c.Stay[3] && c.Hits == 1, "T1 到点按下"); ch.ApplyKnock(c);
-        c.Tick(1000 * MS + FRAME, 0, 0, ch.At, ch.Count, true); ch.ApplyKnock(c);
+        c.Tick(1000 * MS + FRAME, ch.At, ch.Count, true); ch.ApplyKnock(c);
         Assert(!c.Down[3] && !c.Stay[3], "T1 单点下一帧松开");
         Assert(c.Hits == 1 && c.Ex == 1, "T1 只按一次且统计到 EX");
     }
 
-    static void Test2_JudgeCompensate()
+    static void Test2_TargetDistance()
     {
-        // 判定用 PlayTicks + JC，所以目标时刻 = InsertTime - JC = 990ms
+        // 满分路径：按下时输出目标判定距离 0 与 InsertTime，供动态 JudgeCompensate 精确命中
         var c = new SchedulerCore(); var ch = new Chart();
-        ch.Add(2, 1000 * MS);
-        c.Tick(990 * MS - 1, 10 * MS, 0, ch.At, ch.Count, true);
-        Assert(!c.Down[2], "T2 JC: 目标时刻前 1 tick 仍不按");
-        c.Tick(990 * MS, 10 * MS, 0, ch.At, ch.Count, true);
-        Assert(c.Down[2], "T2 JC: 到目标时刻按下（此时 PlayTicks+JC == InsertTime）");
+        ch.Add(3, 1000 * MS);
+        c.Tick(1000 * MS, ch.At, ch.Count, true);
+        Assert(c.Down[3], "T2 到点按下");
+        Assert(c.TargetInsertTime[3] == 1000 * MS && c.TargetDistance[3] == 0, "T2 目标判定距离=0（满分）");
     }
 
-    static void Test3_Early()
+    static void Test3_TargetDistanceLower()
     {
+        // 降分路径：lowerStep=1（所有单点降分），目标判定距离 = 60ms
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(4, 1000 * MS);
-        c.Tick(995 * MS - 1, 0, 5 * MS, ch.At, ch.Count, true);
-        Assert(!c.Down[4], "T3 Early=5ms: 目标 995ms 前不按");
-        c.Tick(995 * MS, 0, 5 * MS, ch.At, ch.Count, true);
-        Assert(c.Down[4], "T3 EarlyMs 生效");
+        c.Tick(1000 * MS, ch.At, ch.Count, true, 1.0, 600000L);
+        Assert(!c.Down[4], "T3 降分音符正常时机不按");
+        c.Tick(1000 * MS + 600000L, ch.At, ch.Count, true, 1.0, 600000L);
+        Assert(c.Down[4], "T3 降分音符偏晚后按下");
+        Assert(c.TargetInsertTime[4] == 1000 * MS && c.TargetDistance[4] == 600000L, "T3 目标判定距离=60ms");
     }
 
     static void Test4_LongNote()
     {
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(1, 1000 * MS, true, 3000 * MS);
-        c.Tick(1000 * MS, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS, ch.At, ch.Count, true);
         Assert(c.Down[1] && c.Stay[1], "T4 长按头部按下"); ch.ApplyKnock(c);
-        c.Tick(2000 * MS, 0, 0, ch.At, ch.Count, true); ch.ApplyKnock(c);
+        c.Tick(2000 * MS, ch.At, ch.Count, true); ch.ApplyKnock(c);
         Assert(!c.Down[1] && c.Stay[1], "T4 长按中段保持");
-        c.Tick(3010 * MS, 0, 0, ch.At, ch.Count, true); ch.ApplyKnock(c);
+        c.Tick(3010 * MS, ch.At, ch.Count, true); ch.ApplyKnock(c);
         Assert(c.Stay[1], "T4 尾部 +20ms 内仍保持（3020ms 才松）");
-        c.Tick(3020 * MS, 0, 0, ch.At, ch.Count, true); ch.ApplyKnock(c);
+        c.Tick(3020 * MS, ch.At, ch.Count, true); ch.ApplyKnock(c);
         Assert(!c.Stay[1] && !c.Down[1], "T4 到 EndTime+尾部 松开");
         Assert(c.Hits == 1 && c.Ex == 1, "T4 长按只计一次");
     }
@@ -112,7 +115,7 @@ static class Program
     {
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(2, 1000 * MS); ch.Add(5, 1000 * MS);
-        c.Tick(1000 * MS, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS, ch.At, ch.Count, true);
         Assert(c.Down[2] && c.Down[5] && c.Hits == 2, "T5 双轨同帧");
     }
 
@@ -120,13 +123,13 @@ static class Program
     {
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(3, 1000 * MS);
-        c.Tick(1000 * MS, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS, ch.At, ch.Count, true);
         Assert(c.Down[3], "T6 先按下"); ch.ApplyKnock(c);
-        c.Tick(1100 * MS, 0, 0, ch.At, ch.Count, false);
+        c.Tick(1100 * MS, ch.At, ch.Count, false);
         bool allUp = true;
         for (int t = 0; t < SchedulerCore.MaxTracks; t++) if (c.Down[t] || c.Stay[t]) allUp = false;
         Assert(allUp, "T6 非 active 时全部松开");
-        c.Tick(1050 * MS, 0, 0, ch.At, ch.Count, true); ch.ApplyKnock(c);
+        c.Tick(1050 * MS, ch.At, ch.Count, true); ch.ApplyKnock(c);
         Assert(!c.Down[3] && c.Ex == 1, "T6 恢复后跳过已敲音符并统计 EX");
         Assert(c.Hits == 1, "T6 恢复不重复按");
     }
@@ -137,7 +140,7 @@ static class Program
         ch.Add(1, 0); ch.Add(1, 0); ch.Add(1, 0); ch.Add(1, 0); ch.Add(1, 0);
         ch.Add(1, 5000 * MS);
         ch.MarkKnocked(1, 0, 0); ch.MarkKnocked(1, 1, 1); ch.MarkKnocked(1, 2, 2); ch.MarkKnocked(1, 3, 3); ch.MarkKnocked(1, 4, -1);
-        c.Tick(0, 0, 0, ch.At, ch.Count, true);
+        c.Tick(0, ch.At, ch.Count, true);
         Assert(c.Ex == 1 && c.Exact == 1 && c.Great == 1 && c.Right == 1 && c.Other == 1, "T7 五档判定统计");
     }
 
@@ -145,9 +148,9 @@ static class Program
     {
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(2, 0, beat: true); ch.Add(2, 1000 * MS);
-        c.Tick(0, 0, 0, ch.At, ch.Count, true);
+        c.Tick(0, ch.At, ch.Count, true);
         Assert(!c.Down[2] && c.Hits == 0, "T8 跳过 BeatLine");
-        c.Tick(1000 * MS, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS, ch.At, ch.Count, true);
         Assert(c.Down[2] && c.Hits == 1, "T8 BeatLine 后的音符正常按");
     }
 
@@ -155,9 +158,9 @@ static class Program
     {
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(6, 1000 * MS); ch.Add(6, 1003 * MS);
-        c.Tick(1000 * MS, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS, ch.At, ch.Count, true);
         Assert(c.Down[6] && c.Hits == 1, "T9 同帧只按一个"); ch.ApplyKnock(c);
-        c.Tick(1000 * MS + FRAME, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS + FRAME, ch.At, ch.Count, true);
         Assert(c.Down[6] && c.Hits == 2, "T9 第二个下一帧按");
     }
 
@@ -165,12 +168,12 @@ static class Program
     {
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(4, 1000 * MS);
-        c.Tick(1000 * MS, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS, ch.At, ch.Count, true);
         Assert(c.Down[4] && c.Hits == 1, "T10 首次按下");
         // 游戏没敲掉（不调 ApplyKnock）
-        c.Tick(1000 * MS + FRAME, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS + FRAME, ch.At, ch.Count, true);
         Assert(!c.Down[4] && c.Hits == 1, "T10 50ms 内不重复按");
-        c.Tick(1000 * MS + FRAME + SchedulerCore.RetryTicks, 0, 0, ch.At, ch.Count, true);
+        c.Tick(1000 * MS + FRAME + SchedulerCore.RetryTicks, ch.At, ch.Count, true);
         Assert(c.Down[4] && c.Hits == 2, "T10 超过 50ms 仍未敲掉则重按");
     }
 
@@ -178,7 +181,44 @@ static class Program
     {
         var c = new SchedulerCore(); var ch = new Chart();
         ch.Add(2, 1000 * MS); ch.Add(2, 2000 * MS); ch.Add(2, 3000 * MS);
-        for (int f = 0; f < 130; f++) { long now = 1000 * MS + f * FRAME; c.Tick(now, 0, 0, ch.At, ch.Count, true); ch.ApplyKnock(c); }
+        for (int f = 0; f < 130; f++) { long now = 1000 * MS + f * FRAME; c.Tick(now, ch.At, ch.Count, true); ch.ApplyKnock(c); }
         Assert(c.Hits == 3 && c.Ex == 3, "T11 三个单点全部按下并全部统计为 EX");
+    }
+
+    static void Test12_TargetLower()
+    {
+        var c = new SchedulerCore(); var ch = new Chart();
+        ch.Add(2, 1000 * MS); ch.Add(2, 2000 * MS); ch.Add(2, 3000 * MS);
+        const long lower = 600000L;   // 60ms 偏晚
+        // lowerStep=0.5：第 1 个单点累加 0.5（不降）、第 2 个累加 1.0（降）、第 3 个累加 0.5（不降）
+        c.Tick(1000 * MS - 1, ch.At, ch.Count, true, 0.5, lower);
+        Assert(!c.Down[2], "T12 第1音符（正常）时机前不按");
+        c.Tick(1000 * MS, ch.At, ch.Count, true, 0.5, lower);
+        Assert(c.Down[2], "T12 第1音符（正常）准时按下"); ch.ApplyKnock(c);
+
+        c.Tick(2000 * MS, ch.At, ch.Count, true, 0.5, lower);
+        Assert(!c.Down[2], "T12 第2音符（降分）正常时机不按");
+        c.Tick(2000 * MS + lower - 1, ch.At, ch.Count, true, 0.5, lower);
+        Assert(!c.Down[2], "T12 第2音符（降分）偏晚量前 1 tick 不按");
+        c.Tick(2000 * MS + lower, ch.At, ch.Count, true, 0.5, lower);
+        Assert(c.Down[2], "T12 第2音符（降分）偏晚后按下"); ch.ApplyKnock(c);
+
+        c.Tick(3000 * MS, ch.At, ch.Count, true, 0.5, lower);
+        Assert(c.Down[2], "T12 第3音符（正常）准时按下");
+    }
+
+    static void Test13_TargetSkipsLong()
+    {
+        var c = new SchedulerCore(); var ch = new Chart();
+        // lowerStep=1.0：所有单点都降分，但长按不降分（准时触发）
+        ch.Add(1, 1000 * MS, isLong: true, end: 2000 * MS);
+        ch.Add(3, 1000 * MS);
+        const long lower = 600000L;
+
+        c.Tick(1000 * MS, ch.At, ch.Count, true, 1.0, lower);
+        Assert(c.Down[1], "T13 长按不降分、准时按下");
+        Assert(!c.Down[3], "T13 单点降分、正常时机不按");
+        c.Tick(1000 * MS + lower, ch.At, ch.Count, true, 1.0, lower);
+        Assert(c.Down[3], "T13 单点降分、偏晚后按下");
     }
 }

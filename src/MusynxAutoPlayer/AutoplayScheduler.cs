@@ -11,14 +11,18 @@ namespace MusynxAutoPlayer
     /// </summary>
     public static class AutoplayScheduler
     {
-        public const long TicksPerMs = 10000L;
-
         public static readonly GameBridge Bridge = new GameBridge();
         public static readonly SchedulerCore Core = new SchedulerCore();
 
         public static long LastPlayTicks;
         public static string Status = "idle";
         private static bool wasPlaying;
+
+        private static double lowerStep;
+        /// <summary>目标得分降分偏晚量：60ms 落在 EXACT 档（45~90ms），只损失 exAccuracy 项、不损失 baseAccuracy 项。</summary>
+        private const long LowerDelayTicks = 600000L;
+        /// <summary>满分（每个 EX 的 |d|=0）时 exAccuracy 项的贡献率 = 0.05 + 0.1 = 0.15，对应 Sync 上限 125.00%。</summary>
+        private const double ExMaxAccuracy = 0.15;
 
         /// <summary>
         /// 游戏自己的计数器（与结算界面同源），按本项目口径呈现：
@@ -52,6 +56,7 @@ namespace MusynxAutoPlayer
             {
                 Core.Release();
                 Core.ResetStats();
+                PlanTarget();
                 Plugin.Log.LogInfo("Autoplay started. player=" + Bridge.PlayerTypeName
                                    + " judgeCompensate=" + Bridge.JudgeCompensate
                                    + " tracks=" + DescribeTracks());
@@ -62,6 +67,53 @@ namespace MusynxAutoPlayer
                 LogGameStats("at end of song");
             }
             wasPlaying = active;
+        }
+
+        /// <summary>
+        /// 目标得分规划：读取本谱判定音符数 num（单点+长按头）与单点数 taps，按目标 Sync Rate 反推
+        /// 需要降分的单点音符数 K，换算成每个单点的降分概率 lowerStep（浮点，均匀且总数精确）。
+        /// </summary>
+        private static void PlanTarget()
+        {
+            lowerStep = 0;
+            int target = Plugin.TargetScore.Value;
+            if (target <= 0) return;    // 0 = 不限，全 EX
+
+            int num = 0, taps = 0;
+            for (int t = 0; t < SchedulerCore.MaxTracks; t++)
+            {
+                IList list = Bridge.GetTrack(t);
+                if (list == null) continue;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    NoteEntity ne = Bridge.GetNoteEntity(list[i]);
+                    if (ne == null) continue;
+                    NoteEntity.NoteType ty = ne.Type;
+                    if (ty == NoteEntity.NoteType.Note) { num++; taps++; }
+                    else if (ty == NoteEntity.NoteType.LongNote) { num++; }
+                }
+            }
+            if (num <= 0 || taps <= 0)
+            {
+                Plugin.Log.LogWarning("TargetScore: no lowerable notes (num=" + num + " taps=" + taps + ")");
+                return;
+            }
+
+            // 满分 syncNumber/10000 = 1 + 0.15 + 0.1 = 1.25；每个单点降 EXACT 只损失 exAccuracy 项 0.15/num
+            // target/10000 = 1.25 − 0.15·K/num  =>  K = num·(1.25 − target/10000)/0.15
+            double need = (1.25 - target / 10000.0) * num / ExMaxAccuracy;
+            if (need <= 0)
+            {
+                Plugin.Log.LogWarning("TargetScore " + target + " 高于本谱可达上限，按全 EX 打。");
+                return;
+            }
+            int k = (int)Math.Round(need);
+            if (k <= 0) return;
+            if (k > taps) k = taps;
+            lowerStep = (double)k / taps;
+
+            Plugin.Log.LogInfo("TargetScore=" + target + " num=" + num + " taps=" + taps
+                               + " lowerK=" + k + " lowerStep=" + lowerStep.ToString("F4"));
         }
 
         /// <summary>自行判断本帧是否应自动打，不依赖 Observe 是否运行过。</summary>
@@ -92,9 +144,7 @@ namespace MusynxAutoPlayer
                 return;
             }
             LastPlayTicks = Bridge.PlayTicks;
-            Core.Tick(Bridge.PlayTicks, Bridge.JudgeCompensate,
-                      (long)Plugin.EarlyMs.Value * TicksPerMs,
-                      NoteAt, CountOf, true);
+            Core.Tick(Bridge.PlayTicks, NoteAt, CountOf, true, lowerStep, LowerDelayTicks);
         }
 
         private static NoteView NoteAt(int track, int index)

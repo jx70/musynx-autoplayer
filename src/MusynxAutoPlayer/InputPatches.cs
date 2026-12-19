@@ -43,7 +43,17 @@ namespace MusynxAutoPlayer
                 if (touches != null && i < touches.Length && touches[i] != null)
                     touches[i].onScreen = stay;
                 if (down && response != null)
+                {
+                    // 虚拟按键：动态改写 JudgeCompensate，让本音符 knockDistance 精确 = 目标判定距离（0=EX 满分 / 60ms=EXACT 降分）
+                    if (AutoplayScheduler.IsVirtualDown(i))
+                    {
+                        long jc = AutoplayScheduler.Core.TargetInsertTime[i]
+                                + AutoplayScheduler.Core.TargetDistance[i]
+                                - AutoplayScheduler.LastPlayTicks;
+                        AutoplayScheduler.Bridge.SetJudgeCompensate(jc);
+                    }
                     response.AddButton(i);
+                }
                 if (stay) num++;
             }
 

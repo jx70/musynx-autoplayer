@@ -7,6 +7,16 @@ using System.Threading.Tasks;
 
 namespace MusynxLauncher
 {
+    /// <summary>一首曲目的只读视图（离线曲目表用）。</summary>
+    public sealed class SongEntry
+    {
+        public int SongId;         // 唯一标识（含键位+难度编码）
+        public string RealName = "";   // 原始行里的 RealName（含歌名+键位+难度）
+        public string DisplayName = ""; // 歌名
+        public string HardMode = "";   // easy / hard / in
+        public string Button = "";     // "4K" / "6K"
+    }
+
     /// <summary>与游戏内插件的行协议 TCP 客户端（127.0.0.1:47991）。</summary>
     public sealed class IpcClient : IDisposable
     {
@@ -52,6 +62,10 @@ namespace MusynxLauncher
             try { tcp?.Close(); } catch { }
             tcp = null; reader = null; writer = null;
         }
+
+        /// <summary>按 SongId 一键播放（插件自动切选歌场景、跳转、开打）。</summary>
+        public async Task<string> PlayBySongIdAsync(int songId)
+            => await SendAsync("PLAY " + songId);
 
         /// <summary>解析 "OK k=v k=v ..." 为字典。</summary>
         public static Dictionary<string, string> Parse(string resp)
