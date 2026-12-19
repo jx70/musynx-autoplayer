@@ -1,5 +1,7 @@
 # MUSYNX AutoPlayer（同步音律喵赛克自动打歌器）
 
+> English version: [README.en.md](README.en.md)
+
 为 Steam 版《同步音律喵赛克》（MUSYNX，app id **952040**）制作的自动打歌工具。
 
 通过 **BepInEx 注入插件**直接在游戏进程内读取谱面与判定状态、按精确时序注入按键，配合 **Avalonia 桌面 GUI** 实现选曲、一键播放、目标得分控制。
