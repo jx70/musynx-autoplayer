@@ -1,0 +1,66 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="MusynxLauncher.MainWindow"
+        Title="MUSYNX AutoPlayer 启动器"
+        Width="600" Height="480"
+        MinWidth="600" MinHeight="360"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Microsoft YaHei UI, Segoe UI">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16">
+
+    <!-- 顶部：连接状态 -->
+    <Border Grid.Row="0" Background="#F3F3F3" CornerRadius="6" Padding="12,8" Margin="0,0,0,12">
+      <Grid ColumnDefinitions="Auto,*">
+        <Ellipse x:Name="ConnDot" Width="12" Height="12" Fill="#C42B1C" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" x:Name="ConnText" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                   Text="未连接到游戏（启动游戏后自动连接）" />
+      </Grid>
+    </Border>
+
+    <!-- 中间：可滚动，避免小窗口时溢出 -->
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="14" Margin="0,0,0,12">
+
+        <ToggleSwitch x:Name="AutoPlaySwitch" IsChecked="True" IsCheckedChanged="OnAutoPlayChanged"
+                      HorizontalAlignment="Left">
+          <TextBlock FontSize="15" FontWeight="SemiBold" Text="自动打歌（进入谱面即自动开始）" />
+        </ToggleSwitch>
+
+        <CheckBox x:Name="UploadCheck" IsChecked="True" IsCheckedChanged="OnUploadChanged"
+                  HorizontalAlignment="Left">
+          <TextBlock Text="允许上传排行榜（关闭则自动打出的成绩不上传）" TextWrapping="Wrap" />
+        </CheckBox>
+
+        <Border Height="1" Background="#DDD" Margin="0,2" />
+
+        <TextBlock Text="游戏目录" FontWeight="SemiBold" />
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <TextBox x:Name="GameDirBox" Grid.Column="0" Watermark="Steam\steamapps\common\MUSYNX" />
+          <Button Grid.Column="1" Content="浏览…" Margin="8,0,0,0" Click="OnBrowse" />
+          <Button Grid.Column="2" Content="保存" Margin="8,0,0,0" Click="OnSaveDir" />
+        </Grid>
+
+        <Button Content="启动游戏" Padding="24,8" HorizontalAlignment="Left" Click="OnLaunch" />
+        <CheckBox x:Name="SkipConfigCheck" IsChecked="True" IsCheckedChanged="OnSkipConfigChanged"
+                  HorizontalAlignment="Left">
+          <TextBlock Text="自动跳过游戏配置窗口（自动点 Play!）" TextWrapping="Wrap" />
+        </CheckBox>
+        <TextBlock Foreground="#666" TextWrapping="Wrap"
+                   Text="先经 Steam 启动；若长时间没有启动，自动改为直接运行游戏程序。" />
+
+        <Border Height="1" Background="#DDD" Margin="0,2" />
+
+        <TextBlock Text="状态" FontWeight="SemiBold" />
+        <TextBlock x:Name="StatusText" Text="—" TextWrapping="Wrap" />
+        <TextBlock x:Name="StatsText" Text="—" TextWrapping="Wrap" FontFamily="Consolas" />
+
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- 底部：热键说明（固定） -->
+    <TextBlock Grid.Row="2" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="#666"
+               Text="热键：游戏内按 F9 可随时切换自动打歌。总开关开启时，手动进入游戏、手动进入谱面也会自动开始打。" />
+
+  </Grid>
+</Window>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>..\..\bin\Tests\</OutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 只链接纯逻辑核心，不引用任何游戏/BepInEx 程序集 -->
+    <Compile Include="..\MusynxAutoPlayer\SchedulerCore.cs" Link="SchedulerCore.cs" />
+  </ItemGroup>
+
+</Project>
