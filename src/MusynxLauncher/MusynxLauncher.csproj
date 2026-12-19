@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <AvaloniaResources Include="icon.ico" />
+    <AvaloniaResource Include="icon.ico" />
   </ItemGroup>
 
   <ItemGroup>
