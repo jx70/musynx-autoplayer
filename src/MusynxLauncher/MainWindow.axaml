@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="MusynxLauncher.MainWindow"
-        Title="MUSYNX AutoPlayer 启动器"
+        Title="同步音律喵赛克（MUSYNX）自动打歌器"
         Icon="avares://MusynxLauncher/icon.ico"
         Width="600" Height="480"
         MinWidth="600" MinHeight="360"
