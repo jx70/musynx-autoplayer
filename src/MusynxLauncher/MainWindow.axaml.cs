@@ -35,6 +35,8 @@ namespace MusynxLauncher
             Settings s = LoadSettings();
             GameDirBox.Text = s.GameDir;
             SkipConfigCheck.IsChecked = s.AutoSkipConfig;
+            ButtonFilter.SelectedIndex = 0;
+            DifficultyFilter.SelectedIndex = 0;
             loading = false;
 
             timer.Tick += async (_, _) => await PollAsync();
@@ -179,14 +181,24 @@ namespace MusynxLauncher
 
         private void OnSearchChanged(object sender, TextChangedEventArgs e) => ApplySongFilter();
 
+        private void OnFilterChanged(object sender, SelectionChangedEventArgs e) => ApplySongFilter();
+
         private void ApplySongFilter()
         {
             string q = SearchBox.Text?.Trim() ?? "";
+            string btn = ButtonFilter.SelectedIndex == 1 ? "4K" : ButtonFilter.SelectedIndex == 2 ? "6K" : "";
+            string diff = DifficultyFilter.SelectedIndex == 1 ? "easy"
+                        : DifficultyFilter.SelectedIndex == 2 ? "hard"
+                        : DifficultyFilter.SelectedIndex == 3 ? "in" : "";
+
             filteredSongs.Clear();
             SongListBox.Items.Clear();
             foreach (SongEntry s in allSongs)
             {
-                if (q.Length == 0 || s.DisplayName.Contains(q) || s.RealName.Contains(q))
+                bool ok = (q.Length == 0 || s.DisplayName.Contains(q) || s.RealName.Contains(q))
+                       && (btn.Length == 0 || s.Button == btn)
+                       && (diff.Length == 0 || s.HardMode == diff);
+                if (ok)
                 {
                     filteredSongs.Add(s);
                     SongListBox.Items.Add($"{s.DisplayName}  [{s.Button} {s.HardMode.ToUpperInvariant()}]");
