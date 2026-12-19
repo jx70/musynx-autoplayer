@@ -33,6 +33,7 @@ namespace MusynxAutoPlayer
 
         private double lowerAccum;   // 目标得分降分的浮点累加器（保证均匀且总数精确）
         private readonly int[] lowerState = new int[MaxTracks];   // 当前音符的降分决策：0=未决 1=不降 2=降
+        private int lowerIndex;      // 已消费的降分音符序号（用于按序列取精细距离）
 
         public readonly bool[] Down = new bool[MaxTracks];
         public readonly bool[] Stay = new bool[MaxTracks];
@@ -52,10 +53,11 @@ namespace MusynxAutoPlayer
 
         /// <param name="active">false 时不输出任何按键并复位进度（暂停/未在游玩/开关关闭）。</param>
         /// <param name="lowerStep">目标得分模式：每个单点音符被降分的概率（= 需降分单点数 / 单点总数）；0 表示全 EX（不降分）。</param>
-        /// <param name="lowerDelayTicks">降分音符的目标判定距离（tick）。600000=60ms 落在 EXACT 档（45~90ms），只损失 exAccuracy、不损失 baseAccuracy。</param>
+        /// <param name="lowerDelayTicks">降分音符的默认目标判定距离（tick）。600000=60ms 落在 EXACT 档，只损失 exAccuracy、不损失 baseAccuracy。</param>
+        /// <param name="lowerDistances">降分音符按降分顺序使用的目标判定距离序列；null 表示全部用 lowerDelayTicks。用于在末尾放 1~2 个「精细音符」精确补掉小数余量。</param>
         public void Tick(long now,
                          Func<int, int, NoteView> noteAt, Func<int, int> countOf, bool active,
-                         double lowerStep = 0, long lowerDelayTicks = 600000L)
+                         double lowerStep = 0, long lowerDelayTicks = 600000L, long[] lowerDistances = null)
         {
             Array.Clear(Down, 0, MaxTracks);
             Array.Clear(TargetDistance, 0, MaxTracks);
@@ -113,7 +115,7 @@ namespace MusynxAutoPlayer
                     lowerState[t] = TakeLower(lowerStep) ? 2 : 1;
                 }
                 bool isLower = lowerState[t] == 2;
-                long distance = isLower ? lowerDelayTicks : 0L;
+                long distance = isLower ? NextLowerDistance(lowerDelayTicks, lowerDistances) : 0L;
                 long fireAt = cur.InsertTime + distance;
 
                 bool awaiting = pressedAt[t] != 0 && now - pressedAt[t] <= RetryTicks;
@@ -142,6 +144,17 @@ namespace MusynxAutoPlayer
             return false;
         }
 
+        private long NextLowerDistance(long fallback, long[] lowerDistances)
+        {
+            if (lowerDistances != null && lowerDistances.Length > 0)
+            {
+                int i = lowerIndex < lowerDistances.Length ? lowerIndex : lowerDistances.Length - 1;
+                lowerIndex++;
+                return lowerDistances[i];
+            }
+            return fallback;
+        }
+
         /// <summary>复位进度与按键状态。统计不清零。</summary>
         public void Release()
         {
@@ -154,6 +167,7 @@ namespace MusynxAutoPlayer
             Array.Clear(TargetInsertTime, 0, MaxTracks);
             Array.Clear(lowerState, 0, MaxTracks);
             lowerAccum = 0;
+            lowerIndex = 0;
         }
 
         public void ResetStats()

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using BMSLib;
 
 namespace MusynxAutoPlayer
@@ -19,6 +20,7 @@ namespace MusynxAutoPlayer
         private static bool wasPlaying;
 
         private static double lowerStep;
+        private static long[] lowerDistances;
         /// <summary>目标得分降分偏晚量：60ms 落在 EXACT 档（45~90ms），只损失 exAccuracy 项、不损失 baseAccuracy 项。</summary>
         private const long LowerDelayTicks = 600000L;
         /// <summary>满分（每个 EX 的 |d|=0）时 exAccuracy 项的贡献率 = 0.05 + 0.1 = 0.15，对应 Sync 上限 125.00%。</summary>
@@ -76,6 +78,7 @@ namespace MusynxAutoPlayer
         private static void PlanTarget()
         {
             lowerStep = 0;
+            lowerDistances = null;
             int target = Plugin.TargetScore.Value;
             if (target <= 0) return;    // 0 = 不限，全 EX
 
@@ -99,7 +102,7 @@ namespace MusynxAutoPlayer
                 return;
             }
 
-            // 满分 syncNumber/10000 = 1 + 0.15 + 0.1 = 1.25；每个单点降 EXACT 只损失 exAccuracy 项 0.15/num
+            // 满分 syncNumber/10000 = 1 + 0.15 + 0.1 = 1.25；每个单点降分只损失 exAccuracy 项。
             // target/10000 = 1.25 − 0.15·K/num  =>  K = num·(1.25 − target/10000)/0.15
             double need = (1.25 - target / 10000.0) * num / ExMaxAccuracy;
             if (need <= 0)
@@ -107,13 +110,48 @@ namespace MusynxAutoPlayer
                 Plugin.Log.LogWarning("TargetScore " + target + " 高于本谱可达上限，按全 EX 打。");
                 return;
             }
-            int k = (int)Math.Round(need);
-            if (k <= 0) return;
-            if (k > taps) k = taps;
-            lowerStep = (double)k / taps;
+
+            // 构造降分距离序列：K 个 EXACT(60ms) 全额降分 + 1~2 个「精细音符」精确补小数余量。
+            // 精细音符打 EX 内的精确距离 δ，其 exAccuracy = 0.15 − 0.1·δ/450000，可连续减少 0~0.1。
+            int k = (int)Math.Floor(need);
+            double rem = need - k;                 // ∈ [0,1)
+            var distances = new List<long>();
+            for (int i = 0; i < k; i++) distances.Add(LowerDelayTicks);
+
+            double remEx = ExMaxAccuracy * rem;    // 需精细减少的 exAccuracy ∈ [0, 0.15)
+            if (remEx > 1e-9)
+            {
+                if (remEx <= 0.1)
+                {
+                    // 1 个精细音符：δ = 450000·(remEx/0.1) = 675000·rem
+                    distances.Add(ClampExDistance((long)(675000.0 * rem)));
+                }
+                else
+                {
+                    // 2 个：一个 45ms 边界 EX（减 ≈0.1）+ 一个余量
+                    distances.Add(449999L);
+                    double rem2 = rem - 2.0 / 3.0;
+                    if (rem2 > 1e-9) distances.Add(ClampExDistance((long)(675000.0 * rem2)));
+                }
+            }
+
+            int lowerCount = distances.Count;
+            if (lowerCount <= 0) return;
+            if (lowerCount > taps) lowerCount = taps;
+            lowerStep = (double)lowerCount / taps;
+            lowerDistances = distances.ToArray();
 
             Plugin.Log.LogInfo("TargetScore=" + target + " num=" + num + " taps=" + taps
-                               + " lowerK=" + k + " lowerStep=" + lowerStep.ToString("F4"));
+                               + " lowerK=" + k + " rem=" + rem.ToString("F4")
+                               + " lowerCount=" + lowerCount + " lowerStep=" + lowerStep.ToString("F4"));
+        }
+
+        /// <summary>把精细距离钳到 EX 窗口内（严格 &lt; 450000）。</summary>
+        private static long ClampExDistance(long d)
+        {
+            if (d < 0) return 0;
+            if (d > 449999) return 449999;
+            return d;
         }
 
         /// <summary>自行判断本帧是否应自动打，不依赖 Observe 是否运行过。</summary>
@@ -144,7 +182,7 @@ namespace MusynxAutoPlayer
                 return;
             }
             LastPlayTicks = Bridge.PlayTicks;
-            Core.Tick(Bridge.PlayTicks, NoteAt, CountOf, true, lowerStep, LowerDelayTicks);
+            Core.Tick(Bridge.PlayTicks, NoteAt, CountOf, true, lowerStep, LowerDelayTicks, lowerDistances);
         }
 
         private static NoteView NoteAt(int track, int index)
