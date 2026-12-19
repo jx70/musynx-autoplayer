@@ -104,7 +104,7 @@ Press `F9` in-game to toggle auto-play. Plugin config lives at `BepInEx\config\m
 
 - This tool injects into the game process and may affect leaderboard fairness; use it locally / for personal use only.
 - Score upload is controlled by the GUI toggle (off by default).
-- Targets the legacy Steam build (952040) only; other versions/platforms are not guaranteed to work.
+- Built for the Steam version of *MUSYNX* (app id 952040); other versions/platforms are not guaranteed to work.
 
 ---
 
