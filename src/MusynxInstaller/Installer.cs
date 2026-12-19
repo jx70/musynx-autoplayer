@@ -23,6 +23,7 @@ namespace MusynxInstaller
     class InstallerForm : Form
     {
         private TextBox dirBox;
+        private TextBox guiBox;
         private Label status;
         private Button installBtn;
 
@@ -30,7 +31,7 @@ namespace MusynxInstaller
         {
             Text = "MUSYNX AutoPlayer 一键安装";
             Width = 660;
-            Height = 210;
+            Height = 280;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -38,21 +39,29 @@ namespace MusynxInstaller
             var lbl = new Label { Text = "游戏目录：", Left = 16, Top = 22, Width = 78, Height = 24 };
             dirBox = new TextBox { Left = 96, Top = 18, Width = 450, Height = 26, Text = DetectGameDir() };
             var browse = new Button { Text = "浏览…", Left = 556, Top = 16, Width = 86, Height = 30 };
-            browse.Click += delegate { Browse(); };
+            browse.Click += delegate { Browse(dirBox, "选择 MUSYNX 游戏目录（含 MUSYNX_Data 的那一层）"); };
+
+            var guiLbl = new Label { Text = "GUI 安装到：", Left = 16, Top = 62, Width = 78, Height = 24 };
+            guiBox = new TextBox { Left = 96, Top = 58, Width = 450, Height = 26, Text = DetectGuiDir() };
+            var guiBrowse = new Button { Text = "浏览…", Left = 556, Top = 56, Width = 86, Height = 30 };
+            guiBrowse.Click += delegate { Browse(guiBox, "选择 GUI 启动器的安装目录"); };
 
             status = new Label
             {
-                Text = "就绪。请确认游戏目录后点击「一键安装」。",
-                Left = 16, Top = 62, Width = 626, Height = 42,
+                Text = "就绪。请确认游戏目录与 GUI 安装位置后点击「一键安装」。",
+                Left = 16, Top = 100, Width = 626, Height = 42,
                 ForeColor = Color.FromArgb(0x40, 0x40, 0x40)
             };
 
-            installBtn = new Button { Text = "一键安装", Left = 16, Top = 118, Width = 130, Height = 40 };
+            installBtn = new Button { Text = "一键安装", Left = 16, Top = 156, Width = 130, Height = 40 };
             installBtn.Click += delegate { Install(); };
 
             Controls.Add(lbl);
             Controls.Add(dirBox);
             Controls.Add(browse);
+            Controls.Add(guiLbl);
+            Controls.Add(guiBox);
+            Controls.Add(guiBrowse);
             Controls.Add(status);
             Controls.Add(installBtn);
         }
@@ -90,15 +99,27 @@ namespace MusynxInstaller
                 && File.Exists(Path.Combine(dir, "MUSYNX_Data", "Managed", "Assembly-CSharp.dll"));
         }
 
-        private void Browse()
+        private static bool IsSubPathOf(string child, string parent)
+        {
+            string c = Path.GetFullPath(child).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            string p = Path.GetFullPath(parent).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            return c.StartsWith(p, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string DetectGuiDir()
+        {
+            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MUSYNX AutoPlayer");
+        }
+
+        private void Browse(TextBox box, string description)
         {
             using (FolderBrowserDialog d = new FolderBrowserDialog())
             {
-                d.Description = "选择 MUSYNX 游戏目录（含 MUSYNX_Data 的那一层）";
-                if (!string.IsNullOrEmpty(dirBox.Text) && Directory.Exists(dirBox.Text))
-                    d.SelectedPath = dirBox.Text;
+                d.Description = description;
+                if (!string.IsNullOrEmpty(box.Text) && Directory.Exists(box.Text))
+                    d.SelectedPath = box.Text;
                 if (d.ShowDialog(this) == DialogResult.OK)
-                    dirBox.Text = d.SelectedPath;
+                    box.Text = d.SelectedPath;
             }
         }
 
@@ -114,6 +135,18 @@ namespace MusynxInstaller
             if (!IsGameDir(game))
             {
                 MessageBox.Show(this, "游戏目录不正确：找不到 MUSYNX_Data\\Managed\\Assembly-CSharp.dll。\n请重新选择。", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            string guiDir = guiBox.Text.Trim().TrimEnd('\\', '/');
+            if (string.IsNullOrEmpty(guiDir))
+            {
+                MessageBox.Show(this, "请选择 GUI 安装位置。", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            if (IsSubPathOf(guiDir, game))
+            {
+                MessageBox.Show(this, "GUI 安装位置不能在游戏目录内部（游戏更新时可能被覆盖）。\n请选一个游戏目录之外的位置。", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
@@ -148,7 +181,7 @@ namespace MusynxInstaller
                           Path.Combine(pluginDir, "MusynxAutoPlayer.dll"), true);
 
                 SetStatus("正在安装启动器 GUI…");
-                string appDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MUSYNX AutoPlayer");
+                string appDir = guiDir;
                 CopyDir(Path.Combine(tmp, "gui"), appDir);
                 string launcherCfg = "{\n  \"GameDir\": " + JsonString(game) + ",\n  \"AutoSkipConfig\": true\n}\n";
                 File.WriteAllText(Path.Combine(appDir, "launcher.json"), launcherCfg);

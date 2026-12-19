@@ -56,11 +56,12 @@ build.ps1                    一键构建脚本
 下载 Release 里的 **`MUSYNX-AutoPlayer-Setup.exe`**，双击运行：
 
 1. 选游戏目录（会自动探测，可手动浏览）。
-2. 点「一键安装」——自动完成三件事：
+2. 选 GUI 安装位置（默认在 exe 同目录的 `MUSYNX AutoPlayer\`，可浏览改到别处；不能选在游戏目录内部）。
+3. 点「一键安装」——自动完成三件事：
    - 装 **BepInEx 5.4.22** 到游戏目录（`winhttp.dll` + `doorstop_config.ini` + `BepInEx\core\`）
    - 装 **MusynxAutoPlayer.dll** 到 `BepInEx\plugins\`
    - 装 **GUI 启动器**到 exe 同目录的 `MUSYNX AutoPlayer\`，并在桌面建快捷方式
-3. 完成后可从桌面快捷方式启动 GUI，按下方流程选歌开打。
+4. 完成后可从桌面快捷方式启动 GUI，按下方流程选歌开打。
 
 安装器会自动关闭正在运行的游戏进程；安装前请保存好游戏内进度。
 
