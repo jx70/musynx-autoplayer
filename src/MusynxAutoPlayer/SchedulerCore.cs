@@ -33,6 +33,7 @@ namespace MusynxAutoPlayer
 
         private double lowerAccum;   // 目标得分降分的浮点累加器（保证均匀且总数精确）
         private readonly int[] lowerState = new int[MaxTracks];   // 当前音符的降分决策：0=未决 1=不降 2=降
+        private readonly long[] lowerDistance = new long[MaxTracks];   // 当前降分音符已确定的判定距离（决定时缓存，避免每帧取序列）
         private int lowerIndex;      // 已消费的降分音符序号（用于按序列取精细距离）
 
         public readonly bool[] Down = new bool[MaxTracks];
@@ -97,6 +98,7 @@ namespace MusynxAutoPlayer
                     nextIdx[t]++;
                     pressedAt[t] = 0;
                     lowerState[t] = 0;
+                    lowerDistance[t] = 0;
                 }
                 if (nextIdx[t] >= count) continue;
 
@@ -113,9 +115,11 @@ namespace MusynxAutoPlayer
                 if (!isLong && lowerState[t] == 0 && now >= cur.InsertTime)
                 {
                     lowerState[t] = TakeLower(lowerStep) ? 2 : 1;
+                    if (lowerState[t] == 2)
+                        lowerDistance[t] = NextLowerDistance(lowerDelayTicks, lowerDistances);
                 }
                 bool isLower = lowerState[t] == 2;
-                long distance = isLower ? NextLowerDistance(lowerDelayTicks, lowerDistances) : 0L;
+                long distance = isLower ? lowerDistance[t] : 0L;
                 long fireAt = cur.InsertTime + distance;
 
                 bool awaiting = pressedAt[t] != 0 && now - pressedAt[t] <= RetryTicks;

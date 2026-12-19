@@ -57,6 +57,7 @@ static class Program
         Test11_StatsComplete();
         Test12_TargetLower();
         Test13_TargetSkipsLong();
+        Test14_LowerDistanceSequence();
         Console.WriteLine(failed == 0 ? "ALL PASS" : failed + " FAILED");
         return failed;
     }
@@ -220,5 +221,31 @@ static class Program
         Assert(!c.Down[3], "T13 单点降分、正常时机不按");
         c.Tick(1000 * MS + lower, ch.At, ch.Count, true, 1.0, lower);
         Assert(c.Down[3], "T13 单点降分、偏晚后按下");
+    }
+
+    static void Test14_LowerDistanceSequence()
+    {
+        // 回归测试：降分距离序列只在「决定降分」时消费一次，等待帧不重复递增 lowerIndex。
+        // 否则序列会被等待帧耗尽，后续降分音符全部落到序列末尾的精细距离。
+        var c = new SchedulerCore(); var ch = new Chart();
+        ch.Add(2, 1000 * MS); ch.Add(2, 2000 * MS); ch.Add(2, 3000 * MS);
+        var dists = new long[] { 600000L, 300000L, 100000L };
+
+        // 第1音符：决定降分后多等几帧，距离应保持 60ms
+        c.Tick(1000 * MS, ch.At, ch.Count, true, 1.0, 600000L, dists);
+        c.Tick(1000 * MS + FRAME, ch.At, ch.Count, true, 1.0, 600000L, dists);
+        c.Tick(1000 * MS + 2 * FRAME, ch.At, ch.Count, true, 1.0, 600000L, dists);
+        c.Tick(1000 * MS + 600000L, ch.At, ch.Count, true, 1.0, 600000L, dists);
+        Assert(c.Down[2] && c.TargetDistance[2] == 600000L, "T14 第1降分音符距离=60ms"); ch.ApplyKnock(c);
+
+        // 第2音符：应取序列第2个 30ms，而非被等待帧耗尽后取末尾 10ms
+        c.Tick(2000 * MS, ch.At, ch.Count, true, 1.0, 600000L, dists);
+        c.Tick(2000 * MS + 300000L, ch.At, ch.Count, true, 1.0, 600000L, dists);
+        Assert(c.Down[2] && c.TargetDistance[2] == 300000L, "T14 第2降分音符距离=30ms"); ch.ApplyKnock(c);
+
+        // 第3音符：取序列第3个 10ms
+        c.Tick(3000 * MS, ch.At, ch.Count, true, 1.0, 600000L, dists);
+        c.Tick(3000 * MS + 100000L, ch.At, ch.Count, true, 1.0, 600000L, dists);
+        Assert(c.Down[2] && c.TargetDistance[2] == 100000L, "T14 第3降分音符距离=10ms");
     }
 }
