@@ -53,12 +53,12 @@ build.ps1                    one-click build script
 
 Download **`MUSYNX-AutoPlayer-Setup.exe`** from the Release and run it:
 
-1. Pick the game directory (auto-detected; you can browse manually).
-2. Pick the GUI install location (defaults to `MUSYNX AutoPlayer\` next to the installer; you can browse elsewhere — it must be outside the game folder).
+1. Browse for the game directory (empty by default; you must pick it manually).
+2. Pick the GUI install location (defaults to `C:\Program Files (x86)\MUSYNX AutoPlayer\`; you can browse elsewhere — it must be outside the game folder).
 3. Click "一键安装" (Install) — it automatically:
    - Installs **BepInEx 5.4.22** into the game folder (`winhttp.dll` + `doorstop_config.ini` + `BepInEx\core\`)
    - Installs **MusynxAutoPlayer.dll** into `BepInEx\plugins\`
-   - Installs the **GUI launcher** into `MUSYNX AutoPlayer\` next to the installer, and creates a desktop shortcut
+   - Installs the **GUI launcher** into the chosen folder and creates a desktop shortcut (the installer requests admin rights to write to Program Files)
 4. Launch the GUI from the desktop shortcut and follow the usage steps below.
 
 The installer closes any running game process; save in-game progress first.

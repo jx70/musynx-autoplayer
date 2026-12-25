@@ -37,7 +37,7 @@ namespace MusynxInstaller
             MaximizeBox = false;
 
             var lbl = new Label { Text = "游戏目录：", Left = 16, Top = 22, Width = 78, Height = 24 };
-            dirBox = new TextBox { Left = 96, Top = 18, Width = 450, Height = 26, Text = DetectGameDir() };
+            dirBox = new TextBox { Left = 96, Top = 18, Width = 450, Height = 26, Text = "" };
             var browse = new Button { Text = "浏览…", Left = 556, Top = 16, Width = 86, Height = 30 };
             browse.Click += delegate { Browse(dirBox, "选择 MUSYNX 游戏目录（含 MUSYNX_Data 的那一层）"); };
 
@@ -66,33 +66,6 @@ namespace MusynxInstaller
             Controls.Add(installBtn);
         }
 
-        private static string DetectGameDir()
-        {
-            string[] candidates = new string[] {
-                @"E:\SteamLibrary\steamapps\common\MUSYNX",
-                @"D:\SteamLibrary\steamapps\common\MUSYNX",
-                @"C:\Program Files (x86)\Steam\steamapps\common\MUSYNX",
-                @"C:\Program Files\Steam\steamapps\common\MUSYNX"
-            };
-            foreach (string c in candidates)
-                if (IsGameDir(c)) return c;
-
-            try
-            {
-                string steam = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", null) as string;
-                if (string.IsNullOrEmpty(steam))
-                    steam = Registry.GetValue(@"HKEY_CURRENT_USER\SOFTWARE\Valve\Steam", "SteamPath", null) as string;
-                if (!string.IsNullOrEmpty(steam))
-                {
-                    string p = Path.Combine(steam, "steamapps", "common", "MUSYNX");
-                    if (IsGameDir(p)) return p;
-                }
-            }
-            catch { }
-
-            return "";
-        }
-
         private static bool IsGameDir(string dir)
         {
             return !string.IsNullOrEmpty(dir)
@@ -108,7 +81,10 @@ namespace MusynxInstaller
 
         private static string DetectGuiDir()
         {
-            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MUSYNX AutoPlayer");
+            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            if (string.IsNullOrEmpty(programFilesX86))
+                programFilesX86 = @"C:\Program Files (x86)";
+            return Path.Combine(programFilesX86, "MUSYNX AutoPlayer");
         }
 
         private void Browse(TextBox box, string description)

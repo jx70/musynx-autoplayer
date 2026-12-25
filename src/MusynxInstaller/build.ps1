@@ -50,7 +50,8 @@ Write-Host "payload.zip: $([math]::Round((Get-Item $payloadZip).Length/1MB,1)) M
 $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll',
           'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll')
 $refArgs = $refs | ForEach-Object { "/r:$_" }
-& $csc /nologo /target:winexe /codepage:65001 /out:$outExe /resource:"$payloadZip,Payload" $refArgs `
+& $csc /nologo /target:winexe /codepage:65001 /out:$outExe /resource:"$payloadZip,Payload" `
+    "/win32manifest:$(Join-Path $PSScriptRoot 'app.manifest')" $refArgs `
     (Join-Path $PSScriptRoot 'Installer.cs') 2>&1
 if ($LASTEXITCODE -ne 0) { throw "Installer compile failed" }
 
